@@ -50,6 +50,7 @@ public class Main {
                         .setStatus(OnlineStatus.ONLINE)
                         .disableCache(CacheFlag.VOICE_STATE, CacheFlag.EMOJI, CacheFlag.STICKER, CacheFlag.SCHEDULED_EVENTS)
                         .build();
+                jda.awaitReady();
                 init();
             } catch (FileNotFoundException e) {
                 DEFAULT_LOG.error("Error reading config file: {}", e.getMessage()); // Use err for errors

@@ -1,13 +1,11 @@
 package me.dratii.jobs;
 
 import me.dratii.data.tracking.postNL.Token;
-import me.dratii.data.tracking.pocztaPolska.Data;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import org.quartz.Job;
 import org.quartz.JobExecutionContext;
-import org.quartz.JobExecutionException;
 
 import java.io.IOException;
 
@@ -26,14 +24,18 @@ public class FetchPostNLApiKey implements Job{
 
             return gson.fromJson(response.body().string(), Token.class);
         } catch (IOException e) {
-            e.printStackTrace();
             sendError(e.getMessage());
         }
         return null;
     }
 
     @Override
-    public void execute(JobExecutionContext context) throws JobExecutionException {
-        PostNLApiKey = GetApiKey().access_token();
+    public void execute(JobExecutionContext context) {
+        Token token = GetApiKey();
+        if (token == null || token.access_token() == null || token.access_token().isBlank()) {
+            sendError("Could not refresh the PostNL API key; keeping the previous one.");
+            return;
+        }
+        PostNLApiKey = token.access_token();
     }
 }

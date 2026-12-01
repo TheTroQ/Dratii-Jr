@@ -1,0 +1,10 @@
+{
+  "token": "YOUR_DISCORD_BOT_TOKEN",
+  "botOwnerId": "000000000000000000",
+  "debugChannelId": "000000000000000000",
+  "errorWebhookUrl": "https://discord.com/api/webhooks/...",
+  "pocztaPolskaApiKey": "",
+  "postNlaApiKey": "",
+  "glsApiKey": "YOUR_GLS_API_KEY",
+  "yunTrackHMACKey": "YOUR_YUNTRACK_HMAC_KEY"
+}

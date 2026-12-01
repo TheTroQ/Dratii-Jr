@@ -1,17 +1,10 @@
 package me.dratii.handlers;
 
-import club.minnced.discord.webhook.WebhookClientBuilder;
 import club.minnced.discord.webhook.send.WebhookEmbed;
 import club.minnced.discord.webhook.send.WebhookEmbedBuilder;
-import me.dratii.Globals;
-import net.dv8tion.jda.api.EmbedBuilder;
-import net.dv8tion.jda.api.JDABuilder;
-import net.dv8tion.jda.api.entities.WebhookClient;
-import net.dv8tion.jda.api.entities.Webhook;
-import net.dv8tion.jda.api.requests.RestAction;
-import net.dv8tion.jda.api.utils.FileUpload;
 
-import static me.dratii.Globals.*;
+import static me.dratii.Globals.DEFAULT_LOG;
+import static me.dratii.Globals.webhookClient;
 
 public class ErrorHandler {
 
@@ -22,6 +15,12 @@ public class ErrorHandler {
                 .setDescription(errorMessage)
                 .build();
         DEFAULT_LOG.error(errorMessage);
-        webhookClient.send(embed);
+        if (webhookClient != null) {
+            try {
+                webhookClient.send(embed);
+            } catch (RuntimeException e) {
+                DEFAULT_LOG.error("Could not deliver the error webhook: {}", e.getMessage());
+            }
+        }
     }
 }

@@ -2,102 +2,160 @@ package me.dratii.discord;
 
 import me.dratii.data.schema.Carriers;
 import me.dratii.data.schema.Data;
-import me.dratii.handlers.RemovePackageHandler;
 import me.dratii.handlers.TrackerFileUpdateHandler;
-import me.dratii.jobs.UpdatePackages;
 import net.dv8tion.jda.api.components.actionrow.ActionRow;
 import net.dv8tion.jda.api.components.buttons.Button;
 import net.dv8tion.jda.api.events.interaction.command.SlashCommandInteractionEvent;
 import net.dv8tion.jda.api.events.interaction.component.ButtonInteractionEvent;
 import net.dv8tion.jda.api.hooks.ListenerAdapter;
-import net.dv8tion.jda.api.interactions.components.buttons.*;
+import net.dv8tion.jda.api.interactions.commands.OptionMapping;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
-import static me.dratii.Globals.currentPackageData;
+import static me.dratii.Globals.packageStore;
 
 public class Listeners extends ListenerAdapter {
-    UpdatePackages updatePackages = new UpdatePackages();
 
-    private String buttonEventType;
+    private static final String REMOVE_PREFIX = "remove|";
+    private static final int BUTTONS_PER_ROW = 5;
+    private static final int MAX_BUTTONS = BUTTONS_PER_ROW * 5;
 
     @Override
     public void onSlashCommandInteraction(SlashCommandInteractionEvent event) {
-        if (event.getName().equals("addpackage")) {
-            event.deferReply(false).queue();
-            TrackerFileUpdateHandler.updateFile(new Data(event.getUser().getId(), "TBU", event.getOption("packagenumber").getAsString(), getCarrier(event.getOption("carrier").getAsString()),event.getOption("name").getAsString()));
-            event.getHook().sendMessage("Paczka dodana!").queue();
-        } else if (event.getName().equals("removepackage")) {
-            buttonEventType = "removepackage";
-            currentPackageData = null;
-            updatePackages.loadData();
-            event.deferReply(true).queue();
-            List<Button> buttonData = GenerateButtons(currentPackageData, event.getUser().getId());
-            if (buttonData.isEmpty()) {
-                event.getHook().editOriginal("Nie znaleziono paczek!").queue();
-            } else {
-                event.getHook().editOriginal("Click the button to remove the package.")
-                        .setComponents(
-                                ActionRow.of(buttonData))
-                        .queue();
-                event.getHook().deleteOriginal().queueAfter(20, TimeUnit.SECONDS);
-
-
+        switch (event.getName()) {
+            case "addpackage" -> addPackage(event);
+            case "removepackage" -> showRemoveButtons(event);
+            default -> {
             }
         }
+    }
+
+    private void addPackage(SlashCommandInteractionEvent event) {
+        String number = option(event, "packagenumber");
+        String name = option(event, "name");
+        Carriers carrier = getCarrier(option(event, "carrier"));
+        if (number == null || number.isBlank() || name == null || name.isBlank() || carrier == null) {
+            event.reply("Package number, carrier and name are required.").setEphemeral(true).queue();
+            return;
+        }
+
+        event.deferReply(false).queue();
+        try {
+            boolean added = TrackerFileUpdateHandler.updateFile(
+                    new Data(event.getUser().getId(), "TBU", number.trim(), carrier, name.trim()));
+            event.getHook().editOriginal(added
+                    ? "Paczka dodana!"
+                    : "Ta paczka jest już śledzona.").queue();
+        } catch (Exception e) {
+            event.getHook().editOriginal("Nie udało się dodać paczki: " + e.getMessage()).queue();
+        }
+    }
+
+    private void showRemoveButtons(SlashCommandInteractionEvent event) {
+        event.deferReply(true).queue();
+        String owner = event.getUser().getId();
+        List<Data> owned;
+        try {
+            owned = packageStore.load().stream()
+                    .filter(data -> Objects.equals(owner, data.owner))
+                    .toList();
+        } catch (Exception e) {
+            event.getHook().editOriginal("Nie udało się odczytać paczek: " + e.getMessage()).queue();
+            return;
+        }
+
+        if (owned.isEmpty()) {
+            event.getHook().editOriginal("Nie znaleziono paczek!").queue();
+            return;
+        }
+
+        List<Button> buttons = owned.stream()
+                .limit(MAX_BUTTONS)
+                .map(data -> Button.primary(buttonId(data), label(data)))
+                .toList();
+        List<ActionRow> rows = new ArrayList<>();
+        for (int i = 0; i < buttons.size(); i += BUTTONS_PER_ROW) {
+            rows.add(ActionRow.of(buttons.subList(i, Math.min(i + BUTTONS_PER_ROW, buttons.size()))));
+        }
+
+        event.getHook().editOriginal("Click the button to remove the package.")
+                .setComponents(rows)
+                .queue();
+        event.getHook().deleteOriginal().queueAfter(20, TimeUnit.SECONDS);
     }
 
     @Override
     public void onButtonInteraction(ButtonInteractionEvent event) {
-        if(Objects.equals(buttonEventType, "removepackage")){
-        currentPackageData = null;
-        updatePackages.loadData();
+        String id = event.getComponentId();
+        if (!id.startsWith(REMOVE_PREFIX)) {
+            return;
+        }
+
+        String[] parts = id.split("\\|", 4);
+        if (parts.length != 4) {
+            return;
+        }
+
+        String owner = parts[1];
+        if (!owner.equals(event.getUser().getId())) {
+            event.reply("You can only remove your own packages.").setEphemeral(true).queue();
+            return;
+        }
+
+        Carriers carrier;
+        try {
+            carrier = Carriers.valueOf(parts[2]);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+
         event.deferReply(true).queue();
-        String ButtonID = event.getComponentId();
-        AtomicInteger i = new AtomicInteger();
-        Arrays.stream(currentPackageData).forEach(data -> {
-            if (i.get() == (Integer.parseInt(ButtonID))) {
-                RemovePackageHandler.removeFinishedPackagesByData(data);
-                event.getHook().editOriginal("Package removed").queue();
+        String number = parts[3];
+        try {
+            Data target = packageStore.load().stream()
+                    .filter(data -> Objects.equals(owner, data.owner)
+                            && Objects.equals(number, data.number)
+                            && data.carrier == carrier)
+                    .findFirst()
+                    .orElse(null);
+            if (target == null) {
+                event.getHook().editOriginal("Ta paczka nie jest już śledzona.").queue();
+                return;
             }
-            i.getAndIncrement();
-        });
+            packageStore.remove(target);
+            event.getHook().editOriginal("Package removed").queue();
+        } catch (Exception e) {
+            event.getHook().editOriginal("Nie udało się usunąć paczki: " + e.getMessage()).queue();
+        }
     }
 
+    private static String buttonId(Data data) {
+        return REMOVE_PREFIX + data.owner + "|" + data.carrier + "|" + data.number;
+    }
+
+    private static String label(Data data) {
+        String label = data.friendlyName == null || data.friendlyName.isBlank()
+                ? data.number
+                : data.friendlyName;
+        return label.length() > 80 ? label.substring(0, 80) : label;
+    }
+
+    private static String option(SlashCommandInteractionEvent event, String name) {
+        OptionMapping option = event.getOption(name);
+        return option == null ? null : option.getAsString();
     }
 
     private Carriers getCarrier(String carrier) {
-        switch (carrier) {
-            case "inpost":
-                return Carriers.InPost;
-            case "cainiao":
-                return Carriers.Cainiao;
-            case "pocztapolska":
-                return Carriers.PocztaPolska;
-            case "postnl":
-                return Carriers.PostNL;
-            case "dpd":
-                return Carriers.DPD;
-            case "YT":
-                return Carriers.yuntrack;
+        if (carrier == null) {
+            return null;
         }
-        return null;
-    }
-
-    private List<Button> GenerateButtons(Data[] data, String owner) {
-        List<Button> buttonsRow1 = new ArrayList<>();
-        AtomicInteger i = new AtomicInteger(0);
-        Arrays.stream(data).forEach(dane -> {
-            if (dane.owner.equals(owner)) {
-                buttonsRow1.add(Button.primary(String.valueOf(i.get()), dane.number));
-            }
-            i.getAndIncrement();
-        });
-        return buttonsRow1;
+        try {
+            return Carriers.valueOf(carrier);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 }

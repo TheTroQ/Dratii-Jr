@@ -1,22 +1,16 @@
 package me.dratii.tracking;
 
-import me.dratii.Globals;
-import me.dratii.data.tracking.cainiao.Data;
-import me.dratii.data.tracking.dpd.DPDInfo;
 import me.dratii.data.tracking.gls.GLSData;
 import me.dratii.data.tracking.gls.Root;
-import me.dratii.data.tracking.gls.TuStatus;
-import okhttp3.FormBody;
 import okhttp3.Request;
-import okhttp3.RequestBody;
 import okhttp3.Response;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
 
 import java.io.IOException;
 
-import static me.dratii.Globals.*;
+import static me.dratii.Globals.client;
+import static me.dratii.Globals.configData;
+import static me.dratii.Globals.gson;
+import static me.dratii.handlers.ErrorHandler.sendError;
 
 public class GLS {
     public static GLSData getTrackingInfo(String number) {
@@ -26,20 +20,29 @@ public class GLS {
                 .addHeader("x-api-key", configData.GLSAPIkey())
                 .build();
 
-        // Execute the request and handle the response
         try (Response response = client.newCall(request).execute()) {
-            if (!response.isSuccessful()) throw new IOException("Unexpected code " + response);
-            String resp = response.body().string();
-            System.out.println(resp);
-            Root data = gson.fromJson(resp, Root.class);
-            String eventDesc = data.tuStatus.getFirst().history.getFirst().evtDscr;
-            String City = data.tuStatus.getFirst().history.getFirst().address.city;
-            String Date = data.tuStatus.getFirst().history.getFirst().date;
-            String Status = data.tuStatus.getFirst().progressBar.statusInfo;
-            return new GLSData(eventDesc,City,Date,Status);
-        } catch (IOException e) {
-            e.printStackTrace();
+            if (!response.isSuccessful()) {
+                sendError("GLS tracking failed for " + number + ": HTTP " + response.code());
+                return null;
+            }
+            Root data = gson.fromJson(response.body().string(), Root.class);
+            if (data == null || data.tuStatus == null || data.tuStatus.isEmpty()
+                    || data.tuStatus.getFirst() == null
+                    || data.tuStatus.getFirst().history == null
+                    || data.tuStatus.getFirst().history.isEmpty()
+                    || data.tuStatus.getFirst().history.getFirst() == null) {
+                return null;
+            }
+            var latest = data.tuStatus.getFirst().history.getFirst();
+            return new GLSData(latest.evtDscr,
+                    latest.address == null ? null : latest.address.city,
+                    latest.date,
+                    data.tuStatus.getFirst().progressBar == null
+                            ? null
+                            : data.tuStatus.getFirst().progressBar.statusInfo);
+        } catch (IOException | RuntimeException e) {
+            sendError("GLS tracking failed for " + number + ": " + e.getMessage());
+            return null;
         }
-        return null;
     }
 }

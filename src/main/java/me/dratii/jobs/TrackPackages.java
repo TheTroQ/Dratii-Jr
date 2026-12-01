@@ -1,28 +1,14 @@
 package me.dratii.jobs;
 
-import static me.dratii.Globals.*;
-import static me.dratii.handlers.ErrorHandler.sendError;
-
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-
-import java.io.FileWriter;
-import java.io.IOException;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
-
 import me.dratii.data.schema.Carriers;
 import me.dratii.data.schema.Data;
 import me.dratii.data.schema.Statuses;
 import me.dratii.data.tracking.cainiao.CainiaoInfo;
+import me.dratii.data.tracking.cainiao.LatestTrace;
 import me.dratii.data.tracking.dpd.DPDInfo;
 import me.dratii.data.tracking.dpd.DPDStatuses;
 import me.dratii.data.tracking.gls.GLSData;
 import me.dratii.data.tracking.gls.GLSstatuses;
-import me.dratii.data.tracking.gls.Info;
 import me.dratii.data.tracking.inPost.InPostInfo;
 import me.dratii.data.tracking.inPost.InPostStatuses;
 import me.dratii.data.tracking.postNL.Data__1;
@@ -34,148 +20,185 @@ import me.dratii.data.tracking.yuntrack.YunTrackInfo;
 import me.dratii.data.tracking.yuntrack.YunTrackStatuses;
 import me.dratii.handlers.EmbedHandler;
 import me.dratii.handlers.RemovePackageHandler;
-import me.dratii.tracking.*;
+import me.dratii.tracking.Cainiao;
+import me.dratii.tracking.DPD;
+import me.dratii.tracking.GLS;
+import me.dratii.tracking.InPost;
+import me.dratii.tracking.PostNL;
+import me.dratii.tracking.YunTrack;
+
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Optional;
+
+import static me.dratii.Globals.czas;
+import static me.dratii.Globals.packageStore;
+import static me.dratii.handlers.ErrorHandler.sendError;
 
 public class TrackPackages {
 
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm:ss");
+
     public void inpost(Data data) {
         InPostInfo dane = InPost.getTrackingInfo(data.number);
-
-        assert dane != null;
-        String[] newTime = dane.tracking_details()[0].datetime().split("T");
-        String newStatus = InPostStatuses.Status.get(dane.status()).getName();
-
-        if (!newStatus.equals(data.status)) {
-            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.InPost, data.number, InPostStatuses.Status.get(dane.status()).getEmoji() + " " + newStatus, newTime[0] + " " + newTime[1], null,data.friendlyName).build(), data.owner);
-            data.status = newStatus;
-            saveData();
-            removeIfFinished(data);
+        if (dane == null || dane.tracking_details() == null || dane.tracking_details().length == 0
+                || dane.status() == null || dane.tracking_details()[0] == null) {
+            return;
         }
+
+        Statuses status = InPostStatuses.Status.getOrDefault(dane.status(), Statuses.UNKNOWN);
+        String newStatus = status.getName();
+        if (newStatus.equals(data.status)) {
+            return;
+        }
+
+        String newTime = formatIsoTime(dane.tracking_details()[0].datetime());
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.InPost, data.number,
+                status.getEmoji() + " " + newStatus, newTime, null, data.friendlyName).build(), data.owner);
+        data.status = newStatus;
+        persist(data, status);
     }
 
     public void cainiao(Data data) {
         CainiaoInfo dane = Cainiao.getTrackingInfo(data.number);
-
-        assert dane != null;
-        String newDesc = dane.status();
-        String newTime = dane.time();
-        String newStatus = dane.latestTrace().getDesc();
-
-        if (!newStatus.equals(data.status)) {
-            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.Cainiao, data.number, newStatus, newTime, newDesc, data.friendlyName).build(), data.owner);
-            data.status = newStatus;
-            saveData();
-            removeIfFinished(data);
+        if (dane == null || dane.latestTrace() == null) {
+            return;
         }
-    }
 
-    //public void pocztaPolska() {
-    //    for (Data data : currentPackageData) {
-    //        if (!data.carrier.equals(Carriers.PocztaPolska)) continue;
-    //        me.dratii.data.tracking.pocztaPolska.Data dane = PocztaPolska.getTrackingInfo(data.number);
-    //        assert dane != null;
-    //        LocalDateTime newTime = LocalDateTime.parse(dane.mailInfo().getEvents().getFirst().getTime(), czas);
-    //        String newStatus = dane.mailInfo().getEvents().getFirst().getName();
-    //        //String state = dane.mailInfo().getEvents().get(dane.mailInfo().getEvents().size()-1).getState().getCode();
-    //
-    //        if (!newStatus.equals(data.status)) {
-    //            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.PocztaPolska, data.number, newStatus, String.valueOf(newTime), null).build(), data.owner);
-    //            data.status = newStatus;
-    //            saveData();
-    //
-    //        }
-    //
-    //    }
-    //}
+        LatestTrace trace = dane.latestTrace();
+        String newStatus = trace.getDesc();
+        if (newStatus == null || newStatus.equals(data.status)) {
+            return;
+        }
+
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.Cainiao, data.number, newStatus,
+                dane.time(), dane.status(), data.friendlyName).build(), data.owner);
+        data.status = newStatus;
+        saveData();
+    }
 
     public void PostNL(Data data) {
         me.dratii.data.tracking.postNL.Data dane = PostNL.getTrackingInfo(data.number);
-        String strDt = Optional.ofNullable(dane).map(me.dratii.data.tracking.postNL.Data::getData).map(Data__1::getItems).map(List::getFirst).map(Item::getEvents).map(List::getFirst).map(Event::getDatetimeLocal).orElse(null);
-        String strCat = Optional.ofNullable(dane).map(me.dratii.data.tracking.postNL.Data::getData).map(Data__1::getItems).map(List::getFirst).map(Item::getEvents).map(List::getFirst).map(Event::getCategory).orElse(null);
-        String strStat = Optional.ofNullable(dane).map(me.dratii.data.tracking.postNL.Data::getData).map(Data__1::getItems).map(List::getFirst).map(Item::getEvents).map(List::getFirst).map(Event::getStatusDescription).orElse(null);
-        if (strDt == null || strCat == null || strStat == null) return;
-
-        var parsed = LocalDateTime.parse(strDt, czas);
-        var dateFormatter = DateTimeFormatter.ofPattern("dd-MM-yyyy");
-        var timeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss");
-
-        String[] newTime = {parsed.format(dateFormatter), parsed.format(timeFormatter),};
-
-        if (!strStat.equals(data.status)) {
-            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.PostNL, data.number, strStat, newTime[0] + " " + newTime[1], PostNLStatuses.Status.get(strCat).getEmoji() + " " + strCat, data.friendlyName).build(), data.owner);
-            data.status = strStat;
-            saveData();
-            removeIfFinished(data);
+        Event event = Optional.ofNullable(dane)
+                .map(me.dratii.data.tracking.postNL.Data::getData)
+                .map(Data__1::getItems)
+                .filter(items -> !items.isEmpty())
+                .map(List::getFirst)
+                .map(Item::getEvents)
+                .filter(events -> !events.isEmpty())
+                .map(List::getFirst)
+                .orElse(null);
+        if (event == null || event.getStatusDescription() == null) {
+            return;
         }
+
+        String newStatus = event.getStatusDescription();
+        if (newStatus.equals(data.status)) {
+            return;
+        }
+
+        Statuses status = PostNLStatuses.Status.getOrDefault(event.getCategory(), Statuses.UNKNOWN);
+        String category = event.getCategory() == null ? newStatus : event.getCategory();
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.PostNL, data.number, newStatus,
+                formatPostNlTime(event.getDatetimeLocal()), status.getEmoji() + " " + category,
+                data.friendlyName).build(), data.owner);
+        data.status = newStatus;
+        persist(data, status);
     }
 
     public void DPD(Data data) {
         DPDInfo info = DPD.getTrackingInfo(data.number);
-        assert info != null;
-
-        if (!info.status().equals(data.status)) {
-            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.DPD, data.number, DPDStatuses.Status.get(info.status()).getEmoji() + " " + info.status(), info.time(), null,data.friendlyName).build(), data.owner);
-            data.status = info.status();
-            saveData();
-            removeIfFinished(data);
+        if (info == null || info.status() == null) {
+            return;
         }
+
+        String newStatus = info.status();
+        if (newStatus.equals(data.status)) {
+            return;
+        }
+
+        Statuses status = DPDStatuses.Status.getOrDefault(newStatus, Statuses.UNKNOWN);
+        String date = (info.date() == null ? "" : info.date()) + " " + (info.time() == null ? "" : info.time());
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.DPD, data.number,
+                status.getEmoji() + " " + newStatus, date.trim(), null, data.friendlyName).build(), data.owner);
+        data.status = newStatus;
+        persist(data, status);
     }
 
     public void GLS(Data data) {
         GLSData info = GLS.getTrackingInfo(data.number);
-        assert info != null;
-
-        if (!info.Event().equals(data.status)) {
-            EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.gls, data.number, GLSstatuses.Status.get(info.status()).getEmoji() + " " + info.Event(), info.Date(), null,data.friendlyName).build(), data.owner);
-            data.status = info.Event();
-            saveData();
-            removeIfFinished(data);
+        if (info == null || info.Event() == null || info.status() == null) {
+            return;
         }
+
+        String newStatus = info.Event();
+        if (newStatus.equals(data.status)) {
+            return;
+        }
+
+        Statuses status = GLSstatuses.Status.getOrDefault(info.status(), Statuses.UNKNOWN);
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.gls, data.number,
+                status.getEmoji() + " " + newStatus, info.Date(), null, data.friendlyName).build(), data.owner);
+        data.status = newStatus;
+        persist(data, status);
     }
 
     public void YunTrack(Data data) {
         YunTrackInfo info = YunTrack.getTrackingInfo(data.number);
-        if (info == null || info.lastTrackEvent() == null) return;
+        if (info == null || info.lastTrackEvent() == null) {
+            return;
+        }
 
         LastTrackEvent event = info.lastTrackEvent();
         String newStatus = event.getProcessContent();
-        if (newStatus == null || newStatus.equals(data.status)) return;
+        if (newStatus == null || newStatus.equals(data.status)) {
+            return;
+        }
 
         Statuses status = YunTrackStatuses.Status.getOrDefault(event.getTrackingStatus(), Statuses.UNKNOWN);
-
-        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.yuntrack, data.number, status.getEmoji() + " " + newStatus, event.getProcessDate(), null, data.friendlyName).build(), data.owner);
+        EmbedHandler.SendEmbed(EmbedHandler.TrackingEmbed(Carriers.yuntrack, data.number,
+                status.getEmoji() + " " + newStatus, event.getProcessDate(), null, data.friendlyName).build(), data.owner);
         data.status = newStatus;
-        saveData();
-        removeIfFinished(data);
+        persist(data, status);
+    }
+
+    /** Saves the status change, and drops the package in the same write when it was delivered. */
+    private void persist(Data data, Statuses status) {
+        if (status == Statuses.DELIVERED) {
+            RemovePackageHandler.removePackage(data);
+        } else {
+            saveData();
+        }
     }
 
     private void saveData() {
-        Data[] data = currentPackageData;
-
-        // Create a new JsonArray
-        JsonArray jsonArray = new JsonArray();
-
-        // Iterate over the data array and add each Data object as a JsonObject to the JsonArray
-        for (Data dane : data) {
-            JsonObject jsonObject = gson.toJsonTree(dane).getAsJsonObject();
-            jsonArray.add(jsonObject);
-        }
-
-        // Convert the JsonArray to a JSON string
-        String json = gson.toJson(jsonArray);
-
         try {
-            FileWriter file = new FileWriter(packages);
-            file.write(json);
-            file.flush();
-            file.close();
-        } catch (IOException e) {
-            sendError(e.getMessage());
+            packageStore.save();
+        } catch (RuntimeException e) {
+            sendError("Could not save packages: " + e.getMessage());
         }
     }
-    private void removeIfFinished(Data data){
-        if(Objects.equals(data.status, Statuses.DELIVERED.getName())){
-            RemovePackageHandler.removeFinishedPackagesByData(data);
+
+    private static String formatIsoTime(String datetime) {
+        if (datetime == null) {
+            return "";
+        }
+        String[] parts = datetime.split("T", 2);
+        return parts.length == 2 ? parts[0] + " " + parts[1] : parts[0];
+    }
+
+    private static String formatPostNlTime(String datetimeLocal) {
+        if (datetimeLocal == null) {
+            return "";
+        }
+        try {
+            LocalDateTime parsed = LocalDateTime.parse(datetimeLocal, czas);
+            return parsed.format(DATE_FORMAT) + " " + parsed.format(TIME_FORMAT);
+        } catch (DateTimeParseException e) {
+            return datetimeLocal;
         }
     }
 }

@@ -1,8 +1,10 @@
 package me.dratii.tracking;
 
 import me.dratii.data.tracking.dpd.DPDInfo;
-import me.dratii.data.tracking.pocztaPolska.Data;
-import okhttp3.*;
+import okhttp3.FormBody;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -10,7 +12,8 @@ import org.jsoup.nodes.Element;
 import java.io.IOException;
 import java.util.List;
 
-import static me.dratii.Globals.*;
+import static me.dratii.Globals.client;
+import static me.dratii.handlers.ErrorHandler.sendError;
 
 public class DPD {
     public static DPDInfo getTrackingInfo(String number) {
@@ -38,13 +41,16 @@ public class DPD {
             if (!response.isSuccessful()) throw new IOException("Unexpected code " + response);
             Document doc = Jsoup.parse(response.body().string());
             List<Element> elementy = doc.select("tbody tr");
+            if (elementy.isEmpty()) {
+                return null;
+            }
             String date = elementy.getFirst().select("td:nth-child(1)").text();
             String time = elementy.getFirst().select("td:nth-child(2)").text();
             String staus = elementy.getFirst().select("td:nth-child(3)").text();
             String obj = elementy.getFirst().select("td:nth-child(4)").text();
             return (new DPDInfo(date,time,staus,obj,number));
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (IOException | RuntimeException e) {
+            sendError("DPD tracking failed for " + number + ": " + e.getMessage());
         }
         return null;
     }

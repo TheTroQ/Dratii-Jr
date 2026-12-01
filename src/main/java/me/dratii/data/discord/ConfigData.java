@@ -22,30 +22,32 @@ public class ConfigData {
         this.yunTrackHMACKey = yunTrackHMACKey;
     }
 
-    public String getToken() { return token; }
+    public String getToken() {
+        return token;
+    }
 
     public String BotOwnerID() {
         return botOwnerId;
     }
 
-    public void setBotOwnerID(String botOwnerID) {
-        botOwnerId = botOwnerID;
+    public void setBotOwnerID(String botOwnerId) {
+        this.botOwnerId = botOwnerId;
     }
 
     public String DebugChannelID() {
         return debugChannelId;
     }
 
-    public void setDebugChannelID(String debugChannelID) {
-        debugChannelId = debugChannelID;
+    public void setDebugChannelID(String debugChannelId) {
+        this.debugChannelId = debugChannelId;
     }
 
     public String ErrorWebhookURL() {
         return errorWebhookUrl;
     }
 
-    public void setErrorWebhookURL(String errorWebhookURL) {
-        errorWebhookURL = errorWebhookURL;
+    public void setErrorWebhookURL(String errorWebhookUrl) {
+        this.errorWebhookUrl = errorWebhookUrl;
     }
 
     public String PocztaPolskaAPIKey() {
@@ -53,16 +55,30 @@ public class ConfigData {
     }
 
     public void setPocztaPolskaApiKey(String pocztaPolskaApiKey) {
-        pocztaPolskaApiKey = pocztaPolskaApiKey;
+        this.pocztaPolskaApiKey = pocztaPolskaApiKey;
     }
 
-    public String PostNLApiKey() {return postNlaApiKey;}
+    public String PostNLApiKey() {
+        return postNlaApiKey;
+    }
 
-    public void setPostNLApiKey(String postNLApiKey) {postNLApiKey = postNLApiKey;}
+    public void setPostNLApiKey(String postNlaApiKey) {
+        this.postNlaApiKey = postNlaApiKey;
+    }
 
-    public String GLSAPIkey() {return glsApiKey;}
+    public String GLSAPIkey() {
+        return glsApiKey;
+    }
 
-    public String YunTrackHMACKey() {return yunTrackHMACKey;}
+    public void setGLSAPIkey(String glsApiKey) {
+        this.glsApiKey = glsApiKey;
+    }
 
-    public void setPostGLSAPIkey(String Glsapikey) {glsApiKey = Glsapikey;}
+    public String YunTrackHMACKey() {
+        return yunTrackHMACKey;
+    }
+
+    public void setYunTrackHMACKey(String yunTrackHMACKey) {
+        this.yunTrackHMACKey = yunTrackHMACKey;
+    }
 }

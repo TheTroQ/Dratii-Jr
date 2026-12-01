@@ -1,74 +1,68 @@
 package me.dratii.jobs;
 
-import static me.dratii.Globals.currentPackageData;
-import static me.dratii.Globals.gson;
-import static me.dratii.handlers.ErrorHandler.sendError;
-
-import java.io.BufferedReader;
-import java.io.FileNotFoundException;
-import java.io.FileReader;
-import java.time.Duration;
-import me.dratii.Globals;
 import me.dratii.data.schema.Data;
+import org.quartz.DisallowConcurrentExecution;
 import org.quartz.Job;
 import org.quartz.JobExecutionContext;
-import org.quartz.JobExecutionException;
 
+import java.time.Duration;
+import java.util.List;
+
+import static me.dratii.Globals.packageStore;
+import static me.dratii.handlers.ErrorHandler.sendError;
+
+@DisallowConcurrentExecution
 public class UpdatePackages implements Job {
 
-    TrackPackages trackPackages = new TrackPackages();
+    private static final Duration REQUEST_DELAY =
+            Duration.ofSeconds(Long.getLong("tracker.requestDelaySeconds", 60L));
 
-    public void loadData() {
-        BufferedReader br;
-        try {
-            br = new BufferedReader(new FileReader(Globals.packages));
-        } catch (FileNotFoundException e) {
-            throw new RuntimeException(e);
-        }
+    private final TrackPackages trackPackages = new TrackPackages();
 
-        Data[] data = gson.fromJson(br, Data[].class);
-        currentPackageData = data;
+    public List<Data> loadData() {
+        return packageStore.load();
     }
 
-    //PocztaPolskaInfo info = new PocztaPolskaInfo(data.getMailInfo(),(new PocztaPolskaInfo.info(data.mailInfo().getStates(),data.mailInfo().getEvents())));
     @Override
-    public void execute(JobExecutionContext context)
-        throws JobExecutionException {
-        loadData();
-        for (int i = 0; i < currentPackageData.length; i++) {
+    public void execute(JobExecutionContext context) {
+        List<Data> packages;
+        try {
+            packages = loadData();
+        } catch (RuntimeException e) {
+            sendError("Could not read the package list: " + e.getMessage());
+            return;
+        }
+        for (int i = 0; i < packages.size(); i++) {
+            if (i > 0) {
+                sleepBetweenRequests();
+            }
+            Data dane = packages.get(i);
             try {
-                Thread.sleep(Duration.ofMinutes(1).toMillis());
-            } catch (InterruptedException e) {
-                sendError(e.getMessage());
+                track(dane);
+            } catch (Exception e) {
+                // One broken carrier/response must not stop the remaining packages.
+                sendError("Tracking " + dane.carrier + " " + dane.number + " failed: " + e);
             }
-            Data dane = currentPackageData[i];
-            switch (dane.carrier) {
-                case PostNL:
-                    trackPackages.PostNL(dane);
-                    break;
-                case InPost:
-                    trackPackages.inpost(dane);
-                    break;
-                case Cainiao:
-                    trackPackages.cainiao(dane);
-                    break;
-                //case PocztaPolska:
-                //    trackPackages.pocztaPolska();
-                //    break;
-                case DPD:
-                    trackPackages.DPD(dane);
-                    break;
-                case gls:
-                    trackPackages.GLS(dane);
-                    break;
-                case yuntrack:
-                    trackPackages.YunTrack(dane);
-                    break;
-                default:
-                    // Handle the default case or throw an exception if necessary
-                    System.out.println("Unknown carrier: " + dane.carrier);
-                    break;
-            }
+        }
+    }
+
+    private void track(Data dane) {
+        switch (dane.carrier) {
+            case PostNL -> trackPackages.PostNL(dane);
+            case InPost -> trackPackages.inpost(dane);
+            case Cainiao -> trackPackages.cainiao(dane);
+            case DPD -> trackPackages.DPD(dane);
+            case gls -> trackPackages.GLS(dane);
+            case yuntrack -> trackPackages.YunTrack(dane);
+            case null, default -> sendError("Unknown carrier: " + dane.carrier);
+        }
+    }
+
+    private void sleepBetweenRequests() {
+        try {
+            Thread.sleep(REQUEST_DELAY.toMillis());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 }

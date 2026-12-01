@@ -1,41 +1,48 @@
 package me.dratii.tracking;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import me.dratii.data.tracking.postNL.Data;
-import okhttp3.*;
+import okhttp3.MediaType;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
 
 import java.io.IOException;
 
-import static me.dratii.Globals.*;
+import static me.dratii.Globals.PostNLApiKey;
+import static me.dratii.Globals.client;
+import static me.dratii.Globals.gson;
+import static me.dratii.handlers.ErrorHandler.sendError;
 
 public class PostNL {
 
+    private static final MediaType JSON = MediaType.parse("application/json");
+
     public static Data getTrackingInfo(String number) {
-        Data data = new Data();
-        RequestBody body = RequestBody.create("{\"items\":[\""+number+"\"],\"language_code\":\"en\"}", MediaType.parse("application/json"));
-        // Create an HTTP POST request with context
+        JsonArray items = new JsonArray();
+        items.add(number);
+        JsonObject payload = new JsonObject();
+        payload.add("items", items);
+        payload.addProperty("language_code", "en");
+
+        RequestBody body = RequestBody.create(payload.toString(), JSON);
         Request req = new Request.Builder()
                 .url("https://postnl.post/api/v1/tracking-items")
-                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36")
-                .addHeader("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-                .addHeader("Accept-Language", "en-US,en;q=0.5")
-                .addHeader("Upgrade-Insecure-Requests", "1")
-                .addHeader("Pragma", "no-cache")
-                .addHeader("Cache-Control", "no-cache")
-                .addHeader("Content-Type", "application/x-www-form-urlencoded")
-                .addHeader("authorization", "Bearer "+PostNLApiKey)
+                .addHeader("Accept", "application/json")
+                .addHeader("authorization", "Bearer " + PostNLApiKey)
                 .post(body)
                 .build();
 
         try (Response response = client.newCall(req).execute()) {
             if (!response.isSuccessful()) {
-                throw new IOException("HTTP status code: " + response.code());
+                sendError("PostNL tracking failed for " + number + ": HTTP " + response.code());
+                return null;
             }
-
-            // Parse the HTML response using Jsoup
-             data = gson.fromJson(response.body().string(), Data.class);
-        } catch (IOException e) {
-            System.err.println("Error: " + e.getMessage());
+            return gson.fromJson(response.body().string(), Data.class);
+        } catch (IOException | RuntimeException e) {
+            sendError("PostNL tracking failed for " + number + ": " + e.getMessage());
+            return null;
         }
-        return data;
     }
 }
